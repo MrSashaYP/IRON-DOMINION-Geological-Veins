@@ -2,9 +2,10 @@
   "feature": "irondominion_geological_veins:gold_vein",
   "placement": [
     { "type": "minecraft:count", "count": 1 },
-    { "type": "minecraft:rarity_filter", "chance": 6 },
+    { "type": "minecraft:rarity_filter", "chance": 60 },
     { "type": "minecraft:in_square" },
     { "type": "minecraft:height_range", "height": { "type": "minecraft:uniform", "min_inclusive": { "absolute": 32 }, "max_inclusive": { "absolute": 256 } } },
     { "type": "minecraft:biome" }
   ]
 }
+

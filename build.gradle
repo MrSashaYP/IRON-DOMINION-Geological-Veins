@@ -104,6 +104,10 @@ tasks.register('validateGeologicalVeinResources') {
             requireValid(feature.type == 'irondominion_geological_veins:geological_vein', "Wrong feature type in ${id}")
             def config = feature.config
             requireValid(!config.containsKey('marker_chance'), "${id} must not randomly skip its linked surface mound")
+            requireValid(Math.abs(config.core_density - 0.08d) < 0.000001d,
+                    "${id} must compensate for the fivefold geometry with 0.08 core density")
+            requireValid(config.rim_density > 0.0 && config.rim_density <= 0.125,
+                    "Invalid sampled rim density in ${id}")
             requireValid(config.min_height == expected.minY && config.max_height == expected.maxY,
                     "Wrong configured Y range in ${id}")
             def stateNames = [config.core_state.Name, config.rim_state.Name,
@@ -121,14 +125,14 @@ tasks.register('validateGeologicalVeinResources') {
         }
 
         def expectedPlacements = [
-                coal_vein        : [configured: 'coal_vein', minY: 0, maxY: 319],
-                copper_vein      : [configured: 'copper_vein', minY: -16, maxY: 112],
-                iron_vein        : [configured: 'iron_vein', minY: -64, maxY: 319],
-                gold_vein        : [configured: 'gold_vein', minY: -64, maxY: 32],
-                gold_badlands_vein: [configured: 'gold_vein', minY: 32, maxY: 256],
-                redstone_vein    : [configured: 'redstone_vein', minY: -64, maxY: 15],
-                lapis_vein       : [configured: 'lapis_vein', minY: -64, maxY: 64],
-                diamond_vein     : [configured: 'diamond_vein', minY: -64, maxY: 16]
+                coal_vein         : [configured: 'coal_vein', minY: 0, maxY: 319, chance: 60],
+                copper_vein       : [configured: 'copper_vein', minY: -16, maxY: 112, chance: 80],
+                iron_vein         : [configured: 'iron_vein', minY: -64, maxY: 319, chance: 70],
+                gold_vein         : [configured: 'gold_vein', minY: -64, maxY: 32, chance: 100],
+                gold_badlands_vein: [configured: 'gold_vein', minY: 32, maxY: 256, chance: 60],
+                redstone_vein     : [configured: 'redstone_vein', minY: -64, maxY: 15, chance: 90],
+                lapis_vein        : [configured: 'lapis_vein', minY: -64, maxY: 64, chance: 80],
+                diamond_vein      : [configured: 'diamond_vein', minY: -64, maxY: 16, chance: 160]
         ]
         expectedPlacements.each { id, expected ->
             def placedFile = new File(placedDirectory, "${id}.json")
@@ -142,6 +146,8 @@ tasks.register('validateGeologicalVeinResources') {
                     "Incomplete placement chain in ${id}")
             def count = placed.placement.find { it.type == 'minecraft:count' }
             requireValid(count.count == 1, "${id} must attempt at most one vein per chunk")
+            def rarity = placed.placement.find { it.type == 'minecraft:rarity_filter' }
+            requireValid(rarity.chance == expected.chance, "${id} rarity must be reduced by a factor of ten")
             def height = placed.placement.find { it.type == 'minecraft:height_range' }.height
             requireValid(height.min_inclusive.absolute == expected.minY
                     && height.max_inclusive.absolute == expected.maxY, "Wrong placed Y range in ${id}")
@@ -165,11 +171,19 @@ tasks.register('validateGeologicalVeinResources') {
         def badlandsModifier = jsonParser.parse(new File(modifierDirectory, 'add_badlands_gold_vein.json'))
         requireValid(badlandsModifier.biomes == '#minecraft:is_badlands',
                 'Gold above Y=32 must be limited to the vanilla badlands biome tag')
-        requireValid(project.mod_version == '1.0.3', 'Expected this release to be mod version 1.0.3')
-        logger.lifecycle("Validated ${jsonFiles.size()} JSON resources, seven single-ore vein configs, and eight placed-feature links.")
+        def interceptionModifier = jsonParser.parse(new File(modifierDirectory, 'intercept_ore_features.json'))
+        requireValid(interceptionModifier.type == 'irondominion_geological_veins:intercept_ore_features',
+                'Missing registered universal ore interception biome modifier')
+        requireValid(project.mod_version == '1.0.4', 'Expected this release to be mod version 1.0.4')
+        def veinFeatureSource = new File(projectDir,
+                'src/main/java/com/mrsashyp/irondominiongeologicalveins/worldgen/GeologicalVeinFeature.java').text
+        requireValid(veinFeatureSource.contains('GEOMETRY_SCALE = 5'),
+                'Geological vein geometry must use the requested fivefold scale')
+        logger.lifecycle("Validated ${jsonFiles.size()} JSON resources, seven single-ore vein configs, eight rarity-scaled placements, and the interception modifier.")
     }
 }
 
 tasks.named('check') {
     dependsOn tasks.named('validateGeologicalVeinResources')
 }
+

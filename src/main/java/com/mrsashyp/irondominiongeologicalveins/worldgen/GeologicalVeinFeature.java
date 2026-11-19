@@ -22,7 +22,11 @@ import java.util.Map;
 
 public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfiguration> {
     private static final int UPDATE_FLAGS = 2;
-    private static final double SEGMENT_STEP = 3.25D;
+    private static final int GEOMETRY_SCALE = 5;
+    private static final int SAMPLE_CELL_SIZE = 2;
+    private static final int SAMPLE_CELL_VOLUME = SAMPLE_CELL_SIZE * SAMPLE_CELL_SIZE * SAMPLE_CELL_SIZE;
+    private static final double SEGMENT_STEP = 3.25D * GEOMETRY_SCALE;
+    private static final double BRANCH_STEP = 2.5D * GEOMETRY_SCALE;
 
     public GeologicalVeinFeature() {
         super(GeologicalVeinConfiguration.CODEC);
@@ -62,9 +66,24 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
             int minZ = Math.max(ceil(Math.min(segment.start().z, segment.end().z) - maxRadius - 0.5D), minWriteZ);
             int maxZ = Math.min(floor(Math.max(segment.start().z, segment.end().z) + maxRadius - 0.5D), maxWriteZ);
 
-            for (int x = minX; x <= maxX; x++) {
-                for (int y = minY; y <= maxY; y++) {
-                    for (int z = minZ; z <= maxZ; z++) {
+            int minCellX = Math.floorDiv(minX, SAMPLE_CELL_SIZE);
+            int maxCellX = Math.floorDiv(maxX, SAMPLE_CELL_SIZE);
+            int minCellY = Math.floorDiv(minY, SAMPLE_CELL_SIZE);
+            int maxCellY = Math.floorDiv(maxY, SAMPLE_CELL_SIZE);
+            int minCellZ = Math.floorDiv(minZ, SAMPLE_CELL_SIZE);
+            int maxCellZ = Math.floorDiv(maxZ, SAMPLE_CELL_SIZE);
+
+            for (int cellX = minCellX; cellX <= maxCellX; cellX++) {
+                for (int cellY = minCellY; cellY <= maxCellY; cellY++) {
+                    for (int cellZ = minCellZ; cellZ <= maxCellZ; cellZ++) {
+                        long sampleHash = sampleHash(origin, cellX, cellY, cellZ);
+                        int x = cellX * SAMPLE_CELL_SIZE + (int) (sampleHash & 1L);
+                        int y = cellY * SAMPLE_CELL_SIZE + (int) ((sampleHash >>> 1) & 1L);
+                        int z = cellZ * SAMPLE_CELL_SIZE + (int) ((sampleHash >>> 2) & 1L);
+                        if (x < minX || x > maxX || y < minY || y > maxY || z < minZ || z > maxZ) {
+                            continue;
+                        }
+
                         double t = segment.projection(x + 0.5D, y + 0.5D, z + 0.5D);
                         double centerX = segment.start().x + segment.deltaX() * t;
                         double centerY = segment.start().y + segment.deltaY() * t;
@@ -90,12 +109,15 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
                         }
 
                         boolean core = distanceSquared <= radius * radius * config.coreRatio() * config.coreRatio();
-                        float density = core ? 1.0F : config.rimDensity();
-                        if (random.nextFloat() >= density) {
+                        float density = core ? config.coreDensity() : config.rimDensity();
+                        double sampleChance = Math.min(1.0D, density * SAMPLE_CELL_VOLUME);
+                        double sampleRoll = ((sampleHash >>> 3) & 0xFFFFFFL) / 16777216.0D;
+                        if (sampleRoll >= sampleChance) {
                             continue;
                         }
 
-                        var oreState = selectOreState(currentState.is(BlockTags.DEEPSLATE_ORE_REPLACEABLES), core, config);
+                        boolean deepslate = currentState.is(BlockTags.DEEPSLATE_ORE_REPLACEABLES);
+                        var oreState = selectOreState(deepslate, core, config);
                         context.level().setBlock(mutablePos, oreState, UPDATE_FLAGS);
                         placedOreCount++;
                         if (x >= chunkMinX && x < chunkMinX + 16 && z >= chunkMinZ && z < chunkMinZ + 16) {
@@ -121,8 +143,10 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
 
     private static List<Segment> createVein(BlockPos origin, GeologicalVeinConfiguration config, RandomSource random) {
         List<Segment> segments = new ArrayList<>();
-        int length = between(random, config.minLength(), config.maxLength());
-        double baseRadius = between(random, config.minRadius(), config.maxRadius());
+        int length = between(random, config.minLength(), config.maxLength()) * GEOMETRY_SCALE;
+        double minRadius = config.minRadius() * (double) GEOMETRY_SCALE;
+        double maxRadius = config.maxRadius() * (double) GEOMETRY_SCALE;
+        double baseRadius = between(random, config.minRadius(), config.maxRadius()) * (double) GEOMETRY_SCALE;
         Vec3 position = new Vec3(origin.getX() + 0.5D, origin.getY() + 0.5D, origin.getZ() + 0.5D);
         Vec3 heading = randomDirection(random, 0.45D);
         List<Segment> mainPath = new ArrayList<>();
@@ -137,7 +161,7 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
                     heading.z * 0.76D + drift.z * 0.24D
             ).normalize();
             Vec3 next = position.add(heading.scale(step));
-            double nextRadius = Math.max(config.minRadius(), Math.min(config.maxRadius(), baseRadius * (0.82D + random.nextDouble() * 0.36D)));
+            double nextRadius = Math.max(minRadius, Math.min(maxRadius, baseRadius * (0.82D + random.nextDouble() * 0.36D)));
             Segment segment = new Segment(position, next, baseRadius, nextRadius);
             mainPath.add(segment);
             segments.add(segment);
@@ -168,7 +192,7 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
             double branchRadius = Math.max(1.0D, attachment.startRadius() * 0.72D);
 
             while (branchTravelled < branchLength) {
-                double step = Math.min(2.5D, branchLength - branchTravelled);
+                double step = Math.min(BRANCH_STEP, branchLength - branchTravelled);
                 Vec3 drift = randomDirection(random, 0.85D);
                 branchHeading = new Vec3(
                         branchHeading.x * 0.72D + drift.x * 0.28D,
@@ -487,6 +511,16 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
     }
 
     private static double roughness(BlockPos origin, int x, int y, int z) {
+        long value = mixedPositionHash(origin, x, y, z);
+        double unit = (value & 0xFFFFL) / 65535.0D;
+        return 0.84D + unit * 0.32D;
+    }
+
+    private static long sampleHash(BlockPos origin, int cellX, int cellY, int cellZ) {
+        return mixedPositionHash(origin, cellX, cellY, cellZ);
+    }
+
+    private static long mixedPositionHash(BlockPos origin, int x, int y, int z) {
         long value = origin.asLong() * 0x9E3779B97F4A7C15L;
         value ^= (long) x * 0xC2B2AE3D27D4EB4FL;
         value ^= (long) y * 0x165667B19E3779F9L;
@@ -495,9 +529,7 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
         value *= 0xBF58476D1CE4E5B9L;
         value ^= value >>> 27;
         value *= 0x94D049BB133111EBL;
-        value ^= value >>> 31;
-        double unit = (value & 0xFFFFL) / 65535.0D;
-        return 0.84D + unit * 0.32D;
+        return value ^ (value >>> 31);
     }
 
     private record Segment(Vec3 start, Vec3 end, double startRadius, double endRadius) {
@@ -539,3 +571,4 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
     ) {
     }
 }
+

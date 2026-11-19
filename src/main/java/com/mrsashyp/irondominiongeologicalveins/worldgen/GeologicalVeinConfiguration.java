@@ -20,6 +20,7 @@ public record GeologicalVeinConfiguration(
         int minBranches,
         int maxBranches,
         float coreRatio,
+        float coreDensity,
         float rimDensity,
         int maxMarkerDepth
 ) implements FeatureConfiguration {
@@ -37,7 +38,8 @@ public record GeologicalVeinConfiguration(
             Codec.intRange(0, 8).fieldOf("min_branches").forGetter(GeologicalVeinConfiguration::minBranches),
             Codec.intRange(0, 8).fieldOf("max_branches").forGetter(GeologicalVeinConfiguration::maxBranches),
             Codec.floatRange(0.1F, 0.9F).fieldOf("core_ratio").forGetter(GeologicalVeinConfiguration::coreRatio),
-            Codec.floatRange(0.0F, 1.0F).fieldOf("rim_density").forGetter(GeologicalVeinConfiguration::rimDensity),
+            Codec.floatRange(0.0F, 0.125F).optionalFieldOf("core_density", 0.08F).forGetter(GeologicalVeinConfiguration::coreDensity),
+            Codec.floatRange(0.0F, 0.125F).fieldOf("rim_density").forGetter(GeologicalVeinConfiguration::rimDensity),
             Codec.intRange(0, 32).fieldOf("max_marker_depth").forGetter(GeologicalVeinConfiguration::maxMarkerDepth)
     ).apply(instance, GeologicalVeinConfiguration::new));
 
@@ -45,7 +47,6 @@ public record GeologicalVeinConfiguration(
         if (minHeight > maxHeight || minLength > maxLength || minRadius > maxRadius || minBranches > maxBranches) {
             throw new IllegalArgumentException("Geological vein ranges must be ordered from minimum to maximum");
         }
-
         String family = oreFamily(coreState);
         if (!family.equals(oreFamily(rimState))
                 || !family.equals(oreFamily(deepCoreState))
@@ -60,9 +61,7 @@ public record GeologicalVeinConfiguration(
         if (path.startsWith("deepslate_")) {
             path = path.substring("deepslate_".length());
         }
-        if (!path.endsWith("_ore")) {
-            throw new IllegalArgumentException("Geological vein states must be ore blocks: " + key);
-        }
         return key.getNamespace() + ":" + path;
     }
 }
+

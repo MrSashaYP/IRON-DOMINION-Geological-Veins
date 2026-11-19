@@ -1,6 +1,7 @@
 package com.mrsashyp.irondominiongeologicalveins;
 
 import com.mrsashyp.irondominiongeologicalveins.registry.ModBlocks;
+import com.mrsashyp.irondominiongeologicalveins.registry.ModBiomeModifiers;
 import com.mrsashyp.irondominiongeologicalveins.registry.ModFeatures;
 import com.mrsashyp.irondominiongeologicalveins.registry.ModItems;
 import net.neoforged.bus.api.IEventBus;
@@ -14,5 +15,7 @@ public final class IronDominionGeologicalVeins {
         ModBlocks.BLOCKS.register(modEventBus);
         ModItems.ITEMS.register(modEventBus);
         ModFeatures.FEATURES.register(modEventBus);
+        ModBiomeModifiers.SERIALIZERS.register(modEventBus);
     }
 }
+
