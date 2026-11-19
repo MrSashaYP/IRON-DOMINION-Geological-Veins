@@ -62,3 +62,113 @@ tasks.withType(ProcessResources).configureEach {
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
+
+tasks.register('validateGeologicalVeinResources') {
+    group = 'verification'
+    description = 'Validates the mod JSON resources and the complete vein worldgen reference chain.'
+
+    doLast {
+        def requireValid = { boolean condition, String message ->
+            if (!condition) {
+                throw new GradleException(message)
+            }
+        }
+        def jsonParser = new groovy.json.JsonSlurper()
+        def resources = file('src/main/resources')
+        def jsonFiles = fileTree(resources) { include '**/*.json' }.files
+        jsonFiles.each { jsonFile ->
+            try {
+                jsonParser.parse(jsonFile)
+            } catch (Exception exception) {
+                throw new GradleException("Invalid JSON in ${jsonFile}: ${exception.message}", exception)
+            }
+        }
+
+        def modData = new File(resources, 'data/irondominion_geological_veins')
+        def configuredDirectory = new File(modData, 'worldgen/configured_feature')
+        def placedDirectory = new File(modData, 'worldgen/placed_feature')
+        def expectedVeins = [
+                coal_vein    : [ore: 'minecraft:coal_ore', minY: 0, maxY: 319],
+                copper_vein  : [ore: 'minecraft:copper_ore', minY: -16, maxY: 112],
+                iron_vein    : [ore: 'minecraft:iron_ore', minY: -64, maxY: 319],
+                gold_vein    : [ore: 'minecraft:gold_ore', minY: -64, maxY: 256],
+                redstone_vein: [ore: 'minecraft:redstone_ore', minY: -64, maxY: 15],
+                lapis_vein   : [ore: 'minecraft:lapis_ore', minY: -64, maxY: 64],
+                diamond_vein : [ore: 'minecraft:diamond_ore', minY: -64, maxY: 16]
+        ]
+        def configuredIds = expectedVeins.keySet().collect { "irondominion_geological_veins:${it}" } as Set
+        expectedVeins.each { id, expected ->
+            def featureFile = new File(configuredDirectory, "${id}.json")
+            requireValid(featureFile.isFile(), "Missing configured feature ${id}")
+            def feature = jsonParser.parse(featureFile)
+            requireValid(feature.type == 'irondominion_geological_veins:geological_vein', "Wrong feature type in ${id}")
+            def config = feature.config
+            requireValid(config.min_height == expected.minY && config.max_height == expected.maxY,
+                    "Wrong configured Y range in ${id}")
+            def stateNames = [config.core_state.Name, config.rim_state.Name,
+                              config.deep_core_state.Name, config.deep_rim_state.Name]
+            def oreFamilies = stateNames.collect { name ->
+                name.replaceFirst(/^minecraft:deepslate_/, 'minecraft:')
+            }.toSet()
+            requireValid(oreFamilies == ([expected.ore] as Set), "${id} must contain only ${expected.ore}")
+            requireValid(config.min_length >= 4 && config.max_length <= 96
+                    && config.min_length <= config.max_length, "Invalid length range in ${id}")
+            requireValid(config.min_radius >= 1 && config.max_radius <= 7
+                    && config.min_radius <= config.max_radius, "Invalid radius range in ${id}")
+            requireValid(config.min_branches >= 0 && config.max_branches <= 8
+                    && config.min_branches <= config.max_branches, "Invalid branch range in ${id}")
+        }
+
+        def expectedPlacements = [
+                coal_vein        : [configured: 'coal_vein', minY: 0, maxY: 319],
+                copper_vein      : [configured: 'copper_vein', minY: -16, maxY: 112],
+                iron_vein        : [configured: 'iron_vein', minY: -64, maxY: 319],
+                gold_vein        : [configured: 'gold_vein', minY: -64, maxY: 32],
+                gold_badlands_vein: [configured: 'gold_vein', minY: 32, maxY: 256],
+                redstone_vein    : [configured: 'redstone_vein', minY: -64, maxY: 15],
+                lapis_vein       : [configured: 'lapis_vein', minY: -64, maxY: 64],
+                diamond_vein     : [configured: 'diamond_vein', minY: -64, maxY: 16]
+        ]
+        expectedPlacements.each { id, expected ->
+            def placedFile = new File(placedDirectory, "${id}.json")
+            requireValid(placedFile.isFile(), "Missing placed feature ${id}")
+            def placed = jsonParser.parse(placedFile)
+            requireValid(placed.feature == "irondominion_geological_veins:${expected.configured}",
+                    "Wrong configured feature link in ${id}")
+            def placementTypes = placed.placement.collect { it.type }
+            requireValid(placementTypes.containsAll(['minecraft:count', 'minecraft:rarity_filter',
+                                                       'minecraft:in_square', 'minecraft:height_range', 'minecraft:biome']),
+                    "Incomplete placement chain in ${id}")
+            def count = placed.placement.find { it.type == 'minecraft:count' }
+            requireValid(count.count == 1, "${id} must attempt at most one vein per chunk")
+            def height = placed.placement.find { it.type == 'minecraft:height_range' }.height
+            requireValid(height.min_inclusive.absolute == expected.minY
+                    && height.max_inclusive.absolute == expected.maxY, "Wrong placed Y range in ${id}")
+        }
+
+        def modifierDirectory = new File(modData, 'neoforge/biome_modifier')
+        fileTree(modifierDirectory).matching { include '*.json' }.files.each { modifierFile ->
+            def modifier = jsonParser.parse(modifierFile)
+            if (modifier.type == 'neoforge:add_features') {
+                modifier.features.each { featureId ->
+                    def namespaceAndPath = featureId.split(':', 2)
+                    requireValid(namespaceAndPath.length == 2
+                            && namespaceAndPath[0] == 'irondominion_geological_veins',
+                            "Unexpected add_features target ${featureId} in ${modifierFile.name}")
+                    requireValid(new File(placedDirectory, "${namespaceAndPath[1]}.json").isFile(),
+                            "Missing placed feature ${featureId} referenced by ${modifierFile.name}")
+                }
+            }
+        }
+
+        def badlandsModifier = jsonParser.parse(new File(modifierDirectory, 'add_badlands_gold_vein.json'))
+        requireValid(badlandsModifier.biomes == '#minecraft:is_badlands',
+                'Gold above Y=32 must be limited to the vanilla badlands biome tag')
+        requireValid(project.mod_version == '1.0.2', 'Expected this release to be mod version 1.0.2')
+        logger.lifecycle("Validated ${jsonFiles.size()} JSON resources, seven single-ore vein configs, and eight placed-feature links.")
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('validateGeologicalVeinResources')
+}

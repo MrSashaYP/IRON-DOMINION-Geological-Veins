@@ -398,17 +398,24 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
             double normalizedDistance,
             boolean coastalBiome
     ) {
+        double variation = roughness(origin, pos.getX(), pos.getY(), pos.getZ());
         if (layer == columnHeight - 1) {
             if (coastalBiome) {
                 return Blocks.GRAVEL.defaultBlockState();
             }
-            return roughness(origin, pos.getX(), pos.getY(), pos.getZ()) > 1.03D
+            return variation > 1.03D
                     ? Blocks.GRASS_BLOCK.defaultBlockState()
                     : Blocks.DIRT.defaultBlockState();
         }
         if (layer == 0 && normalizedDistance > 0.58D
-                && roughness(origin, pos.getX(), pos.getY(), pos.getZ()) > 0.94D) {
+                && variation > 0.94D) {
             return Blocks.GRAVEL.defaultBlockState();
+        }
+        if (variation < 0.87D) {
+            return Blocks.TUFF.defaultBlockState();
+        }
+        if (variation > 1.08D) {
+            return Blocks.ANDESITE.defaultBlockState();
         }
         return Blocks.STONE.defaultBlockState();
     }

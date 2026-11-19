@@ -7,7 +7,7 @@ Version 1.0.2 of this Minecraft 1.21.1 mod for NeoForge 21.1.266 and Java 21 rep
 - Large curved 3D veins with a denser core, a thinner lower-density rim, and multiple side branches. Each configured vein validates that all of its ore states belong to one ore family, and every placed ore block is clipped to that vein's configured Y range.
 - Ore-specific lengths, radii, vertical ranges, placement rates, and block densities in datapack JSON. Gold's standard range is -64..32, with its 32..256 extra range limited to badlands.
 - Correct stone and deepslate ore variants. Only natural stone blocks from Minecraft's ore-replaceable tags are changed.
-- Occasional small, rough surface outcrops above shallow veins. Each outcrop is built from stone, gravel, and dirt, scales within a 2–5 block radius and 2–3 block height based on the local vein size, and exposes ore only in columns where that same vein placed shallow underground ore.
+- Occasional small, rough surface outcrops above shallow veins. Each outcrop uses a weighted-looking mix of stone, andesite, tuff, gravel, and dirt, scales within a 2–5 block radius and 2–3 block height based on the local vein size, and exposes ore only in columns where that same vein placed shallow underground ore.
 - Outcrops may generate on dry, suitable land and beach terrain, or on the ocean floor in ocean biomes. River and other wet non-coastal terrain is excluded. Underwater mounds replace water only, never carve terrain, and remain inside the chunk that owns the vein.
 - A per-vein set of inspected block positions avoids re-reading and reprocessing overlaps between adjoining segments. Each placed-feature entry attempts at most one vein per chunk before its rarity filter.
 - NeoForge biome modifiers remove the listed vanilla Overworld ore features and add the geological veins at the `underground_ores` generation step. Ore blocks, items, drops, and recipes remain vanilla.
@@ -21,7 +21,10 @@ Previously generated chunks keep their existing ores. The new settings apply to 
 ```
 
 The project uses the NeoForge ModDevGradle plugin and Java 21 toolchains. The distributable mod jar is written to `build/libs/`.
+The `check` task validates JSON syntax, single-ore configuration, placed-feature height ranges, and biome modifier links before the build passes.
 
 ## Tuning
 
 Each vein has a configured feature under `src/main/resources/data/irondominion_geological_veins/worldgen/configured_feature/` and a placed feature beside it under `worldgen/placed_feature/`. Adjust the height, length, radius, branch count, densities, and placement rarity there. The feature codec enforces safe value ranges and ordered minimum/maximum pairs. Every ore write stays within the configured Y bounds, even when a branch reaches beyond them.
+
+The Large Ore Veins reference is LGPL-3.0 and was inspected without copying its classes or adding it as a dependency. Its chunk-scoped placement and rarity ideas are implemented through this mod's registered Minecraft feature and placed-feature data. The supplied mound script targets KubeJS and creates independent random block piles, so its material palette idea is integrated directly into the ore-linked feature instead.
