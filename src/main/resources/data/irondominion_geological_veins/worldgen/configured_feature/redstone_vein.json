@@ -7,15 +7,15 @@
     "deep_rim_state": { "Name": "minecraft:deepslate_redstone_ore" },
     "min_height": -64,
     "max_height": 16,
-    "min_length": 8,
-    "max_length": 18,
-    "min_radius": 1,
-    "max_radius": 3,
-    "min_branches": 0,
-    "max_branches": 2,
+    "min_length": 18,
+    "max_length": 34,
+    "min_radius": 2,
+    "max_radius": 4,
+    "min_branches": 1,
+    "max_branches": 3,
     "core_ratio": 0.42,
-    "rim_density": 0.5,
-    "marker_chance": 10,
-    "max_marker_depth": 8
+    "rim_density": 0.42,
+    "marker_chance": 8,
+    "max_marker_depth": 10
   }
 }

@@ -7,15 +7,15 @@
     "deep_rim_state": { "Name": "minecraft:deepslate_gold_ore" },
     "min_height": -56,
     "max_height": 32,
-    "min_length": 7,
-    "max_length": 16,
-    "min_radius": 1,
-    "max_radius": 3,
-    "min_branches": 0,
-    "max_branches": 2,
-    "core_ratio": 0.4,
-    "rim_density": 0.42,
-    "marker_chance": 8,
-    "max_marker_depth": 10
+    "min_length": 18,
+    "max_length": 32,
+    "min_radius": 2,
+    "max_radius": 4,
+    "min_branches": 1,
+    "max_branches": 3,
+    "core_ratio": 0.42,
+    "rim_density": 0.4,
+    "marker_chance": 6,
+    "max_marker_depth": 12
   }
 }
