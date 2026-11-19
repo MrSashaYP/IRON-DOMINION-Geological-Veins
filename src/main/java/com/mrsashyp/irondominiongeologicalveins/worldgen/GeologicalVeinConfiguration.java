@@ -21,7 +21,6 @@ public record GeologicalVeinConfiguration(
         int maxBranches,
         float coreRatio,
         float rimDensity,
-        int markerChance,
         int maxMarkerDepth
 ) implements FeatureConfiguration {
     public static final Codec<GeologicalVeinConfiguration> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -39,7 +38,6 @@ public record GeologicalVeinConfiguration(
             Codec.intRange(0, 8).fieldOf("max_branches").forGetter(GeologicalVeinConfiguration::maxBranches),
             Codec.floatRange(0.1F, 0.9F).fieldOf("core_ratio").forGetter(GeologicalVeinConfiguration::coreRatio),
             Codec.floatRange(0.0F, 1.0F).fieldOf("rim_density").forGetter(GeologicalVeinConfiguration::rimDensity),
-            Codec.intRange(1, 64).fieldOf("marker_chance").forGetter(GeologicalVeinConfiguration::markerChance),
             Codec.intRange(0, 32).fieldOf("max_marker_depth").forGetter(GeologicalVeinConfiguration::maxMarkerDepth)
     ).apply(instance, GeologicalVeinConfiguration::new));
 

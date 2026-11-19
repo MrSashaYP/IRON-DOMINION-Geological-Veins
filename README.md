@@ -1,13 +1,13 @@
 # IRON DOMINION Geological Veins
 
-Version 1.0.2 of this Minecraft 1.21.1 mod for NeoForge 21.1.266 and Java 21 replaces the normal Overworld placements for coal, iron, copper, gold, redstone, lapis lazuli, and diamond with irregular geological deposits.
+Version 1.0.3 of this Minecraft 1.21.1 mod for NeoForge 21.1.266 and Java 21 replaces the normal Overworld placements for coal, iron, copper, gold, redstone, lapis lazuli, and diamond with irregular geological deposits.
 
 ## What it adds
 
 - Large curved 3D veins with a denser core, a thinner lower-density rim, and multiple side branches. Each configured vein validates that all of its ore states belong to one ore family, and every placed ore block is clipped to that vein's configured Y range.
 - Ore-specific lengths, radii, vertical ranges, placement rates, and block densities in datapack JSON. Gold's standard range is -64..32, with its 32..256 extra range limited to badlands.
 - Correct stone and deepslate ore variants. Only natural stone blocks from Minecraft's ore-replaceable tags are changed.
-- Occasional small, rough surface outcrops above shallow veins. Each outcrop uses a weighted-looking mix of stone, andesite, tuff, gravel, and dirt, scales within a 2–5 block radius and 2–3 block height based on the local vein size, and exposes ore only in columns where that same vein placed shallow underground ore.
+- A single small, rough surface outcrop is attempted for each vein that has actual shallow ore beneath an allowed surface. It uses stone, andesite, tuff, gravel, and dirt, scales within a 2–5 block radius and 2–3 block height based on the local vein size, and exposes ore only in columns where that same vein placed shallow underground ore.
 - Outcrops may generate on dry, suitable land and beach terrain, or on the ocean floor in ocean biomes. River and other wet non-coastal terrain is excluded. Underwater mounds replace water only, never carve terrain, and remain inside the chunk that owns the vein.
 - A per-vein set of inspected block positions avoids re-reading and reprocessing overlaps between adjoining segments. Each placed-feature entry attempts at most one vein per chunk before its rarity filter.
 - NeoForge biome modifiers remove the listed vanilla Overworld ore features and add the geological veins at the `underground_ores` generation step. Ore blocks, items, drops, and recipes remain vanilla.

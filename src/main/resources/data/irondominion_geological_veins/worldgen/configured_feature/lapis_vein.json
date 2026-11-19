@@ -15,7 +15,6 @@
     "max_branches": 4,
     "core_ratio": 0.42,
     "rim_density": 0.4,
-    "marker_chance": 6,
     "max_marker_depth": 12
   }
 }

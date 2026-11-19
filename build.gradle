@@ -103,6 +103,7 @@ tasks.register('validateGeologicalVeinResources') {
             def feature = jsonParser.parse(featureFile)
             requireValid(feature.type == 'irondominion_geological_veins:geological_vein', "Wrong feature type in ${id}")
             def config = feature.config
+            requireValid(!config.containsKey('marker_chance'), "${id} must not randomly skip its linked surface mound")
             requireValid(config.min_height == expected.minY && config.max_height == expected.maxY,
                     "Wrong configured Y range in ${id}")
             def stateNames = [config.core_state.Name, config.rim_state.Name,
@@ -164,7 +165,7 @@ tasks.register('validateGeologicalVeinResources') {
         def badlandsModifier = jsonParser.parse(new File(modifierDirectory, 'add_badlands_gold_vein.json'))
         requireValid(badlandsModifier.biomes == '#minecraft:is_badlands',
                 'Gold above Y=32 must be limited to the vanilla badlands biome tag')
-        requireValid(project.mod_version == '1.0.2', 'Expected this release to be mod version 1.0.2')
+        requireValid(project.mod_version == '1.0.3', 'Expected this release to be mod version 1.0.3')
         logger.lifecycle("Validated ${jsonFiles.size()} JSON resources, seven single-ore vein configs, and eight placed-feature links.")
     }
 }
