@@ -2,9 +2,9 @@
   "feature": "irondominion_geological_veins:iron_vein",
   "placement": [
     { "type": "minecraft:count", "count": 1 },
-    { "type": "minecraft:rarity_filter", "chance": 3 },
+    { "type": "minecraft:rarity_filter", "chance": 7 },
     { "type": "minecraft:in_square" },
-    { "type": "minecraft:height_range", "height": { "type": "minecraft:uniform", "min_inclusive": { "absolute": -56 }, "max_inclusive": { "absolute": 112 } } },
+    { "type": "minecraft:height_range", "height": { "type": "minecraft:uniform", "min_inclusive": { "absolute": -64 }, "max_inclusive": { "absolute": 319 } } },
     { "type": "minecraft:biome" }
   ]
 }

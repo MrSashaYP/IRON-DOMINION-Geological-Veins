@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -55,8 +56,10 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
             double maxRadius = Math.max(segment.startRadius(), segment.endRadius());
             int minX = Math.max(ceil(Math.min(segment.start().x, segment.end().x) - maxRadius - 0.5D), minWriteX);
             int maxX = Math.min(floor(Math.max(segment.start().x, segment.end().x) + maxRadius - 0.5D), maxWriteX);
-            int minY = Math.max(ceil(Math.min(segment.start().y, segment.end().y) - maxRadius - 0.5D), context.level().getMinBuildHeight());
-            int maxY = Math.min(floor(Math.max(segment.start().y, segment.end().y) + maxRadius - 0.5D), context.level().getMaxBuildHeight() - 1);
+            int minY = Math.max(ceil(Math.min(segment.start().y, segment.end().y) - maxRadius - 0.5D),
+                    Math.max(context.level().getMinBuildHeight(), config.minHeight()));
+            int maxY = Math.min(floor(Math.max(segment.start().y, segment.end().y) + maxRadius - 0.5D),
+                    Math.min(context.level().getMaxBuildHeight() - 1, config.maxHeight()));
             int minZ = Math.max(ceil(Math.min(segment.start().z, segment.end().z) - maxRadius - 0.5D), minWriteZ);
             int maxZ = Math.min(floor(Math.max(segment.start().z, segment.end().z) + maxRadius - 0.5D), maxWriteZ);
 
@@ -215,7 +218,12 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
             int chunkMinX,
             int chunkMinZ
     ) {
-        int surfaceY = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, oreAnchor.getX(), oreAnchor.getZ());
+        SurfaceColumn anchorSurface = findSurfaceColumn(level, oreAnchor.getX(), oreAnchor.getZ());
+        if (anchorSurface == null) {
+            return;
+        }
+
+        int surfaceY = anchorSurface.surfaceY();
         int depth = surfaceY - oreAnchor.getY();
         if (depth < 1 || depth > config.maxMarkerDepth()) {
             return;
@@ -223,7 +231,7 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
 
         BlockPos groundPos = new BlockPos(oreAnchor.getX(), surfaceY - 1, oreAnchor.getZ());
         var ground = level.getBlockState(groundPos);
-        if (!isAllowedGround(ground) || !level.getFluidState(groundPos).isEmpty()) {
+        if (!isAllowedGround(ground, anchorSurface.coastalBiome()) || !level.getFluidState(groundPos).isEmpty()) {
             return;
         }
 
@@ -237,16 +245,30 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
         if (localX < radius || localX >= 16 - radius || localZ < radius || localZ >= 16 - radius) {
             return;
         }
-        if (!isSuitableMoundSite(level, oreAnchor, surfaceY, radius)) {
-            return;
-        }
-
         List<MoundColumn> columns = new ArrayList<>();
         Map<Long, MoundColumn> columnsByPosition = new HashMap<>();
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
+        Map<Long, SurfaceColumn> surfaceByPosition = new HashMap<>();
+        for (int dx = -radius - 1; dx <= radius + 1; dx++) {
+            for (int dz = -radius - 1; dz <= radius + 1; dz++) {
                 int x = oreAnchor.getX() + dx;
                 int z = oreAnchor.getZ() + dz;
+                SurfaceColumn terrain = findSurfaceColumn(level, x, z);
+                if (terrain == null || Math.abs(terrain.surfaceY() - surfaceY) > 3) {
+                    return;
+                }
+                surfaceByPosition.put(columnKey(x, z), terrain);
+
+                BlockPos neighborGround = new BlockPos(x, terrain.surfaceY() - 1, z);
+                var neighborGroundState = level.getBlockState(neighborGround);
+                if (!isAllowedGround(neighborGroundState, terrain.coastalBiome())
+                        || !level.getFluidState(neighborGround).isEmpty()) {
+                    return;
+                }
+
+                if (Math.abs(dx) > radius || Math.abs(dz) > radius) {
+                    continue;
+                }
+
                 double edgeRadius = radius * roughness(oreAnchor, x, surfaceY, z);
                 double distance = Math.sqrt(dx * dx + dz * dz);
                 double normalizedDistance = distance / edgeRadius;
@@ -258,13 +280,19 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
                 int columnHeight = 1 + (int) Math.floor(profile * (moundHeight - 1)
                         + (roughness(oreAnchor, x, surfaceY, z) - 1.0D) * 1.5D);
                 columnHeight = Math.max(1, Math.min(moundHeight, columnHeight));
+                if (terrain.surfaceY() + columnHeight > level.getMaxBuildHeight()) {
+                    return;
+                }
                 for (int layer = 0; layer < columnHeight; layer++) {
-                    BlockPos target = new BlockPos(x, surfaceY + layer, z);
-                    if (!level.getBlockState(target).isAir() || !level.getFluidState(target).isEmpty()) {
+                    BlockPos target = new BlockPos(x, terrain.surfaceY() + layer, z);
+                    var targetState = level.getBlockState(target);
+                    boolean replaceableWater = terrain.submerged() && targetState.is(Blocks.WATER);
+                    if (!targetState.isAir() && !replaceableWater) {
                         return;
                     }
                 }
-                MoundColumn column = new MoundColumn(x, z, columnHeight, normalizedDistance);
+                MoundColumn column = new MoundColumn(x, z, columnHeight, normalizedDistance,
+                        terrain.surfaceY(), terrain.coastalBiome());
                 columns.add(column);
                 columnsByPosition.put(columnKey(x, z), column);
             }
@@ -274,95 +302,92 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
             return;
         }
 
+        List<MoundColumn> oreOutcrops = new ArrayList<>();
+        for (BlockPos undergroundOre : undergroundOreColumns) {
+            int dx = undergroundOre.getX() - oreAnchor.getX();
+            int dz = undergroundOre.getZ() - oreAnchor.getZ();
+            long key = columnKey(undergroundOre.getX(), undergroundOre.getZ());
+            MoundColumn column = columnsByPosition.get(key);
+            SurfaceColumn terrain = surfaceByPosition.get(key);
+            if (column == null || terrain == null) {
+                continue;
+            }
+
+            int oreDepth = terrain.surfaceY() - undergroundOre.getY();
+            if (oreDepth >= 1 && oreDepth <= config.maxMarkerDepth()
+                    && dx * dx + dz * dz <= radius * radius) {
+                oreOutcrops.add(column);
+            }
+        }
+        if (oreOutcrops.isEmpty()) {
+            return;
+        }
+
         for (MoundColumn column : columns) {
             for (int layer = 0; layer < column.height(); layer++) {
-                BlockPos target = new BlockPos(column.x(), surfaceY + layer, column.z());
-                var state = moundRock(oreAnchor, target, layer, column.height(), column.normalizedDistance());
+                BlockPos target = new BlockPos(column.x(), column.surfaceY() + layer, column.z());
+                var state = moundRock(oreAnchor, target, layer, column.height(),
+                        column.normalizedDistance(), column.coastalBiome());
                 level.setBlock(target, state, UPDATE_FLAGS);
             }
         }
 
-        var surfaceOre = ground.is(BlockTags.DEEPSLATE_ORE_REPLACEABLES)
-                ? config.deepCoreState()
-                : config.coreState();
-        List<MoundColumn> oreOutcrops = new ArrayList<>();
-        for (BlockPos undergroundOre : undergroundOreColumns) {
-            int oreSurfaceY = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG,
-                    undergroundOre.getX(), undergroundOre.getZ());
-            int oreDepth = oreSurfaceY - undergroundOre.getY();
-            int dx = undergroundOre.getX() - oreAnchor.getX();
-            int dz = undergroundOre.getZ() - oreAnchor.getZ();
-            if (oreDepth >= 1 && oreDepth <= config.maxMarkerDepth()
-                    && dx * dx + dz * dz <= radius * radius) {
-                MoundColumn column = columnsByPosition.get(columnKey(undergroundOre.getX(), undergroundOre.getZ()));
-                if (column != null) {
-                    oreOutcrops.add(column);
-                }
-            }
-        }
         oreOutcrops.sort(Comparator.comparingDouble(column -> roughness(
                 oreAnchor,
                 column.x(),
-                surfaceY + column.height(),
+                column.surfaceY() + column.height(),
                 column.z()
         )));
 
         int desiredOutcrops = 1 + Math.min(2, oreCount / 48);
         List<BlockPos> placedOutcrops = new ArrayList<>();
-        for (int attempt = 0; attempt < oreOutcrops.size() && placedOutcrops.size() < desiredOutcrops; attempt++) {
+        while (!oreOutcrops.isEmpty() && placedOutcrops.size() < desiredOutcrops) {
             int index = random.nextInt(oreOutcrops.size());
             MoundColumn column = oreOutcrops.remove(index);
-            BlockPos top = new BlockPos(column.x(), surfaceY + column.height() - 1, column.z());
+            BlockPos top = new BlockPos(column.x(), column.surfaceY() + column.height() - 1, column.z());
             boolean separated = placedOutcrops.stream().allMatch(existing ->
                     Math.abs(existing.getX() - top.getX()) >= 2 || Math.abs(existing.getZ() - top.getZ()) >= 2);
             if (!separated) {
                 continue;
             }
-            level.setBlock(top, surfaceOre, UPDATE_FLAGS);
+            level.setBlock(top, config.coreState(), UPDATE_FLAGS);
             placedOutcrops.add(top);
         }
-
-        if (placedOutcrops.isEmpty()) {
-            MoundColumn fallback = columns.stream()
-                    .min(Comparator.comparingDouble(MoundColumn::normalizedDistance))
-                    .orElseThrow();
-            BlockPos top = new BlockPos(fallback.x(), surfaceY + fallback.height() - 1, fallback.z());
-            level.setBlock(top, surfaceOre, UPDATE_FLAGS);
-        }
     }
 
-    private static boolean isSuitableMoundSite(WorldGenLevel level, BlockPos center, int surfaceY, int radius) {
-        var biome = level.getBiome(center);
-        if (biome.is(BiomeTags.IS_OCEAN) || biome.is(BiomeTags.IS_RIVER) || biome.is(BiomeTags.IS_BEACH)) {
-            return false;
+    private static SurfaceColumn findSurfaceColumn(WorldGenLevel level, int x, int z) {
+        int worldSurfaceY = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z);
+        BlockPos worldSurface = new BlockPos(x, Math.max(level.getMinBuildHeight(), worldSurfaceY - 1), z);
+        var biome = level.getBiome(worldSurface);
+        if (biome.is(BiomeTags.IS_RIVER)) {
+            return null;
         }
 
-        int checkRadius = radius + 1;
-        for (int dx = -checkRadius; dx <= checkRadius; dx++) {
-            for (int dz = -checkRadius; dz <= checkRadius; dz++) {
-                int x = center.getX() + dx;
-                int z = center.getZ() + dz;
-                int neighborSurfaceY = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z);
-                if (Math.abs(neighborSurfaceY - surfaceY) > 3) {
-                    return false;
-                }
-
-                BlockPos neighborGround = new BlockPos(x, neighborSurfaceY - 1, z);
-                var state = level.getBlockState(neighborGround);
-                if (!level.getFluidState(neighborGround).isEmpty()
-                        || state.is(BlockTags.SAND)
-                        || state.is(Blocks.GRAVEL)) {
-                    return false;
-                }
-            }
+        boolean ocean = biome.is(BiomeTags.IS_OCEAN);
+        boolean beach = biome.is(BiomeTags.IS_BEACH);
+        boolean coastalBiome = ocean || beach;
+        boolean waterAtSurface = level.getFluidState(worldSurface).is(Fluids.WATER);
+        if (waterAtSurface && !coastalBiome) {
+            return null;
         }
-        return true;
+
+        boolean submerged = ocean || (beach && waterAtSurface);
+        int surfaceY = submerged
+                ? level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z)
+                : worldSurfaceY;
+        return new SurfaceColumn(surfaceY, submerged, coastalBiome);
     }
 
-    private static boolean isAllowedGround(net.minecraft.world.level.block.state.BlockState state) {
+    private static boolean isAllowedGround(
+            net.minecraft.world.level.block.state.BlockState state,
+            boolean coastalBiome
+    ) {
         return state.is(BlockTags.DIRT)
                 || state.is(BlockTags.BASE_STONE_OVERWORLD)
-                || state.is(BlockTags.DEEPSLATE_ORE_REPLACEABLES);
+                || state.is(BlockTags.DEEPSLATE_ORE_REPLACEABLES)
+                || (coastalBiome && (state.is(BlockTags.SAND)
+                || state.is(Blocks.GRAVEL)
+                || state.is(Blocks.CLAY)));
     }
 
     private static net.minecraft.world.level.block.state.BlockState moundRock(
@@ -370,9 +395,13 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
             BlockPos pos,
             int layer,
             int columnHeight,
-            double normalizedDistance
+            double normalizedDistance,
+            boolean coastalBiome
     ) {
         if (layer == columnHeight - 1) {
+            if (coastalBiome) {
+                return Blocks.GRAVEL.defaultBlockState();
+            }
             return roughness(origin, pos.getX(), pos.getY(), pos.getZ()) > 1.03D
                     ? Blocks.GRASS_BLOCK.defaultBlockState()
                     : Blocks.DIRT.defaultBlockState();
@@ -449,6 +478,16 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
         }
     }
 
-    private record MoundColumn(int x, int z, int height, double normalizedDistance) {
+    private record SurfaceColumn(int surfaceY, boolean submerged, boolean coastalBiome) {
+    }
+
+    private record MoundColumn(
+            int x,
+            int z,
+            int height,
+            double normalizedDistance,
+            int surfaceY,
+            boolean coastalBiome
+    ) {
     }
 }
