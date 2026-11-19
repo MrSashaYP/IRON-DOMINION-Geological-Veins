@@ -157,7 +157,7 @@ public final class OreInterceptionBiomeModifier implements BiomeModifier {
         BlockState deep = statesByHost.getOrDefault(HostFamily.DEEPSLATE, normal);
         float discardChance = discardChance(sourceConfig);
         GeologicalVeinConfiguration veinConfig = new GeologicalVeinConfiguration(
-                normal, normal, deep, deep,
+                VeinProfile.DENDRITIC, normal, normal, deep, deep,
                 heightBounds.minY(), heightBounds.maxY(),
                 minLength, maxLength, radius, radius,
                 branches, Math.min(8, branches + 1),

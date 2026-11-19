@@ -42,6 +42,7 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
 
         RandomSource random = context.random();
         List<Segment> segments = createVein(origin, config, random);
+        double verticalScale = config.profile().verticalDistanceScale();
         LongOpenHashSet inspected = new LongOpenHashSet();
         BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
         ChunkPos originChunk = new ChunkPos(origin);
@@ -59,9 +60,10 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
             double maxRadius = Math.max(segment.startRadius(), segment.endRadius());
             int minX = Math.max(ceil(Math.min(segment.start().x, segment.end().x) - maxRadius - 0.5D), minWriteX);
             int maxX = Math.min(floor(Math.max(segment.start().x, segment.end().x) + maxRadius - 0.5D), maxWriteX);
-            int minY = Math.max(ceil(Math.min(segment.start().y, segment.end().y) - maxRadius - 0.5D),
+            double verticalRadius = maxRadius / verticalScale;
+            int minY = Math.max(ceil(Math.min(segment.start().y, segment.end().y) - verticalRadius - 0.5D),
                     Math.max(context.level().getMinBuildHeight(), config.minHeight()));
-            int maxY = Math.min(floor(Math.max(segment.start().y, segment.end().y) + maxRadius - 0.5D),
+            int maxY = Math.min(floor(Math.max(segment.start().y, segment.end().y) + verticalRadius - 0.5D),
                     Math.min(context.level().getMaxBuildHeight() - 1, config.maxHeight()));
             int minZ = Math.max(ceil(Math.min(segment.start().z, segment.end().z) - maxRadius - 0.5D), minWriteZ);
             int maxZ = Math.min(floor(Math.max(segment.start().z, segment.end().z) + maxRadius - 0.5D), maxWriteZ);
@@ -84,12 +86,12 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
                             continue;
                         }
 
-                        double t = segment.projection(x + 0.5D, y + 0.5D, z + 0.5D);
+                        double t = segment.projection(x + 0.5D, y + 0.5D, z + 0.5D, verticalScale);
                         double centerX = segment.start().x + segment.deltaX() * t;
                         double centerY = segment.start().y + segment.deltaY() * t;
                         double centerZ = segment.start().z + segment.deltaZ() * t;
                         double dx = x + 0.5D - centerX;
-                        double dy = y + 0.5D - centerY;
+                        double dy = (y + 0.5D - centerY) * verticalScale;
                         double dz = z + 0.5D - centerZ;
                         double distanceSquared = dx * dx + dy * dy + dz * dz;
                         double radius = segment.startRadius() + (segment.endRadius() - segment.startRadius()) * t;
@@ -148,20 +150,25 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
         double maxRadius = config.maxRadius() * (double) GEOMETRY_SCALE;
         double baseRadius = between(random, config.minRadius(), config.maxRadius()) * (double) GEOMETRY_SCALE;
         Vec3 position = new Vec3(origin.getX() + 0.5D, origin.getY() + 0.5D, origin.getZ() + 0.5D);
-        Vec3 heading = randomDirection(random, 0.45D);
+        VeinProfile profile = config.profile();
+        Vec3 heading = randomDirection(random, profile.initialVerticalBias());
         List<Segment> mainPath = new ArrayList<>();
         double travelled = 0.0D;
 
         while (travelled < length) {
             double step = Math.min(SEGMENT_STEP, length - travelled);
-            Vec3 drift = randomDirection(random, 0.75D);
-            heading = new Vec3(
-                    heading.x * 0.76D + drift.x * 0.24D,
-                    heading.y * 0.76D + drift.y * 0.24D,
-                    heading.z * 0.76D + drift.z * 0.24D
-            ).normalize();
+            Vec3 drift = randomDirection(random, profile.driftVerticalBias());
+            heading = blendDirection(heading, drift, profile.headingRetention());
             Vec3 next = position.add(heading.scale(step));
-            double nextRadius = Math.max(minRadius, Math.min(maxRadius, baseRadius * (0.82D + random.nextDouble() * 0.36D)));
+            double progress = Math.min(1.0D, travelled / Math.max(1.0D, length));
+            double radiusVariation = profile == VeinProfile.STRATIFORM
+                    ? 0.91D + random.nextDouble() * 0.18D
+                    : 0.82D + random.nextDouble() * 0.36D;
+            double pipeTaper = profile == VeinProfile.PIPE
+                    ? 0.78D + 0.22D * Math.sin(Math.PI * progress)
+                    : 1.0D;
+            double nextRadius = Math.max(minRadius * 0.72D,
+                    Math.min(maxRadius, baseRadius * radiusVariation * pipeTaper));
             Segment segment = new Segment(position, next, baseRadius, nextRadius);
             mainPath.add(segment);
             segments.add(segment);
@@ -186,19 +193,18 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
                 perpendicular = new Vec3(-tangent.z, 0.2D, tangent.x).normalize();
             }
             double tangentSign = random.nextBoolean() ? 0.38D : -0.38D;
-            Vec3 branchHeading = perpendicular.scale(0.92D).add(tangent.scale(tangentSign)).normalize();
-            int branchLength = Math.max(4, Math.min(length / 3, length / 4 + random.nextInt(Math.max(1, length / 8))));
+            Vec3 branchHeading = constrainBranch(
+                    perpendicular.scale(0.92D).add(tangent.scale(tangentSign)).normalize(), profile);
+            int unscaledBranchLength = Math.min(length / 3,
+                    length / 4 + random.nextInt(Math.max(1, length / 8)));
+            int branchLength = Math.max(4, (int) Math.round(unscaledBranchLength * profile.branchLengthScale()));
             double branchTravelled = 0.0D;
-            double branchRadius = Math.max(1.0D, attachment.startRadius() * 0.72D);
+            double branchRadius = Math.max(1.0D, attachment.startRadius() * profile.branchRadiusScale());
 
             while (branchTravelled < branchLength) {
                 double step = Math.min(BRANCH_STEP, branchLength - branchTravelled);
-                Vec3 drift = randomDirection(random, 0.85D);
-                branchHeading = new Vec3(
-                        branchHeading.x * 0.72D + drift.x * 0.28D,
-                        branchHeading.y * 0.72D + drift.y * 0.28D,
-                        branchHeading.z * 0.72D + drift.z * 0.28D
-                ).normalize();
+                Vec3 drift = randomDirection(random, profile.driftVerticalBias());
+                branchHeading = constrainBranch(blendDirection(branchHeading, drift, 0.72D), profile);
                 Vec3 next = branchStart.add(branchHeading.scale(step));
                 double nextRadius = Math.max(1.0D, branchRadius * (0.84D + random.nextDouble() * 0.2D));
                 segments.add(new Segment(branchStart, next, branchRadius, nextRadius));
@@ -493,6 +499,30 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
         ).normalize();
     }
 
+    private static Vec3 blendDirection(Vec3 current, Vec3 target, double retention) {
+        double driftWeight = 1.0D - retention;
+        return new Vec3(
+                current.x * retention + target.x * driftWeight,
+                current.y * retention + target.y * driftWeight,
+                current.z * retention + target.z * driftWeight
+        ).normalize();
+    }
+
+    private static Vec3 constrainBranch(Vec3 direction, VeinProfile profile) {
+        double verticalLimit = profile.branchVerticalLimit();
+        if (Math.abs(direction.y) <= verticalLimit) {
+            return direction;
+        }
+        double horizontalLength = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
+        if (horizontalLength < 1.0E-6D) {
+            return new Vec3(1.0D, Math.copySign(verticalLimit, direction.y), 0.0D).normalize();
+        }
+        double constrainedHorizontalLength = Math.sqrt(1.0D - verticalLimit * verticalLimit);
+        double horizontalScale = constrainedHorizontalLength / horizontalLength;
+        return new Vec3(direction.x * horizontalScale, Math.copySign(verticalLimit, direction.y),
+                direction.z * horizontalScale).normalize();
+    }
+
     private static int between(RandomSource random, int min, int max) {
         return min == max ? min : min + random.nextInt(max - min + 1);
     }
@@ -545,15 +575,17 @@ public final class GeologicalVeinFeature extends Feature<GeologicalVeinConfigura
             return end.z - start.z;
         }
 
-        private double projection(double x, double y, double z) {
+        private double projection(double x, double y, double z, double verticalScale) {
             double dx = deltaX();
-            double dy = deltaY();
+            double dy = deltaY() * verticalScale;
             double dz = deltaZ();
             double lengthSquared = dx * dx + dy * dy + dz * dz;
             if (lengthSquared == 0.0D) {
                 return 0.0D;
             }
-            double projection = ((x - start.x) * dx + (y - start.y) * dy + (z - start.z) * dz) / lengthSquared;
+            double projection = ((x - start.x) * dx
+                    + (y - start.y) * verticalScale * dy
+                    + (z - start.z) * dz) / lengthSquared;
             return Math.max(0.0D, Math.min(1.0D, projection));
         }
     }

@@ -88,13 +88,13 @@ tasks.register('validateGeologicalVeinResources') {
         def configuredDirectory = new File(modData, 'worldgen/configured_feature')
         def placedDirectory = new File(modData, 'worldgen/placed_feature')
         def expectedVeins = [
-                coal_vein    : [ore: 'minecraft:coal_ore', minY: 0, maxY: 319],
-                copper_vein  : [ore: 'minecraft:copper_ore', minY: -16, maxY: 112],
-                iron_vein    : [ore: 'minecraft:iron_ore', minY: -64, maxY: 319],
-                gold_vein    : [ore: 'minecraft:gold_ore', minY: -64, maxY: 256],
-                redstone_vein: [ore: 'minecraft:redstone_ore', minY: -64, maxY: 15],
-                lapis_vein   : [ore: 'minecraft:lapis_ore', minY: -64, maxY: 64],
-                diamond_vein : [ore: 'minecraft:diamond_ore', minY: -64, maxY: 16]
+                coal_vein    : [ore: 'minecraft:coal_ore', profile: 'stratiform', minY: 0, maxY: 319],
+                copper_vein  : [ore: 'minecraft:copper_ore', profile: 'dendritic', minY: -16, maxY: 112],
+                iron_vein    : [ore: 'minecraft:iron_ore', profile: 'dendritic', minY: -64, maxY: 319],
+                gold_vein    : [ore: 'minecraft:gold_ore', profile: 'pipe', minY: -64, maxY: 256],
+                redstone_vein: [ore: 'minecraft:redstone_ore', profile: 'stratiform', minY: -64, maxY: 15],
+                lapis_vein   : [ore: 'minecraft:lapis_ore', profile: 'stratiform', minY: -64, maxY: 64],
+                diamond_vein : [ore: 'minecraft:diamond_ore', profile: 'pipe', minY: -64, maxY: 16]
         ]
         def configuredIds = expectedVeins.keySet().collect { "irondominion_geological_veins:${it}" } as Set
         expectedVeins.each { id, expected ->
@@ -103,8 +103,9 @@ tasks.register('validateGeologicalVeinResources') {
             def feature = jsonParser.parse(featureFile)
             requireValid(feature.type == 'irondominion_geological_veins:geological_vein', "Wrong feature type in ${id}")
             def config = feature.config
+            requireValid(config.geology.profile == expected.profile, "Wrong geological profile in ${id}")
             requireValid(!config.containsKey('marker_chance'), "${id} must not randomly skip its linked surface mound")
-            requireValid(Math.abs(config.core_density - 0.08d) < 0.000001d,
+            requireValid(Math.abs(config.geology.core_density - 0.08d) < 0.000001d,
                     "${id} must compensate for the fivefold geometry with 0.08 core density")
             requireValid(config.rim_density > 0.0 && config.rim_density <= 0.125,
                     "Invalid sampled rim density in ${id}")
@@ -174,12 +175,15 @@ tasks.register('validateGeologicalVeinResources') {
         def interceptionModifier = jsonParser.parse(new File(modifierDirectory, 'intercept_ore_features.json'))
         requireValid(interceptionModifier.type == 'irondominion_geological_veins:intercept_ore_features',
                 'Missing registered universal ore interception biome modifier')
-        requireValid(project.mod_version == '1.0.4', 'Expected this release to be mod version 1.0.4')
+        requireValid(project.mod_version == '1.0.5', 'Expected this release to be mod version 1.0.5')
         def veinFeatureSource = new File(projectDir,
                 'src/main/java/com/mrsashyp/irondominiongeologicalveins/worldgen/GeologicalVeinFeature.java').text
         requireValid(veinFeatureSource.contains('GEOMETRY_SCALE = 5'),
                 'Geological vein geometry must use the requested fivefold scale')
-        logger.lifecycle("Validated ${jsonFiles.size()} JSON resources, seven single-ore vein configs, eight rarity-scaled placements, and the interception modifier.")
+        requireValid(veinFeatureSource.contains('verticalDistanceScale()')
+                && veinFeatureSource.contains('constrainBranch'),
+                'Distinct vein profiles must affect body shape and branch direction')
+        logger.lifecycle("Validated ${jsonFiles.size()} JSON resources, seven profiled single-ore vein configs, eight rarity-scaled placements, and the interception modifier.")
     }
 }
 
