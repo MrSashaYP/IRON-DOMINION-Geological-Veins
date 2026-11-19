@@ -1,5 +1,5 @@
 {
-  "feature": "irondominion_geological_veins:geological_vein",
+  "type": "irondominion_geological_veins:geological_vein",
   "config": {
     "core_state": { "Name": "minecraft:gold_ore" },
     "rim_state": { "Name": "minecraft:gold_ore" },
