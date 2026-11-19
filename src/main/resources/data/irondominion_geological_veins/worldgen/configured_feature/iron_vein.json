@@ -1,0 +1,21 @@
+{
+  "feature": "irondominion_geological_veins:geological_vein",
+  "config": {
+    "core_state": { "Name": "minecraft:iron_ore" },
+    "rim_state": { "Name": "minecraft:iron_ore" },
+    "deep_core_state": { "Name": "minecraft:deepslate_iron_ore" },
+    "deep_rim_state": { "Name": "minecraft:deepslate_iron_ore" },
+    "min_height": -56,
+    "max_height": 112,
+    "min_length": 10,
+    "max_length": 24,
+    "min_radius": 2,
+    "max_radius": 4,
+    "min_branches": 1,
+    "max_branches": 3,
+    "core_ratio": 0.42,
+    "rim_density": 0.54,
+    "marker_chance": 4,
+    "max_marker_depth": 14
+  }
+}

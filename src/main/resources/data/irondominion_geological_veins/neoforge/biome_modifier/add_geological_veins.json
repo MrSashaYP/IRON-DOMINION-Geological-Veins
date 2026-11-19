@@ -1,0 +1,14 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "#minecraft:is_overworld",
+  "features": [
+    "irondominion_geological_veins:coal_vein",
+    "irondominion_geological_veins:iron_vein",
+    "irondominion_geological_veins:copper_vein",
+    "irondominion_geological_veins:gold_vein",
+    "irondominion_geological_veins:redstone_vein",
+    "irondominion_geological_veins:lapis_vein",
+    "irondominion_geological_veins:diamond_vein"
+  ],
+  "step": "underground_ores"
+}
